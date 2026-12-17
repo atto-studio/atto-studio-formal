@@ -13,6 +13,14 @@ Design and bootstrap phase. All capabilities are planned; no implementation, pro
 - cancellation and recovery
 - SMT and model checking
 
+## Security and correctness requirements
+
+State assumptions, model bounds and refinement gaps; distinguish proofs of models from implementation correctness; include negative controls.
+
+## Qualification criteria
+
+Record solver versions, obligations, SAT/UNSAT outcomes and counterexamples; require implementation traceability. Record exact revisions, commands and actual outcomes. Unexecuted checks remain NOT_EXECUTED.
+
 ## First implementation milestone
 
 Execute bounded proof obligations and negative counterexample controls.
@@ -36,4 +44,4 @@ Local-first, explicit permissions, bounded resources, reproducible evidence and 
 
 ## Contributing
 
-Use focused pull requests, document limitations and distinguish executed tests from planned work. Licensing will be established separately.
+Use focused pull requests, document limitations and distinguish executed tests from planned work. Licensing remains pending; public visibility is not a license grant. Report suspected vulnerabilities privately to maintainers; a dedicated disclosure channel is pending. Never commit credentials or private source.
