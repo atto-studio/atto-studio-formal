@@ -1,0 +1,24 @@
+// Illustrative sketch for atto-studio-formal: how formal properties
+// of the workspace contracts could be stated in Atto. Design goal,
+// not yet executable.
+
+define pub module formal as
+
+  // The patch invariant, stated directly: a patch that targets the
+  // wrong document, or a stale revision, never advances the buffer.
+  pub fnc patch_is_consistent(int patch_doc, int current_doc,
+                              int patch_rev, int current_rev) -> bool ::
+    return And(patch_doc == current_doc, patch_rev == current_rev)
+  end
+
+  // The approval invariant: one grant permits exactly one edit.
+  pub fnc approval_spent(bool consumed) -> bool ::
+    return consumed
+  end
+
+  // A session is inactive once cancelled, regardless of views.
+  pub fnc session_still_live(bool cancelled, int views) -> bool ::
+    return cancelled == false
+  end
+
+end
