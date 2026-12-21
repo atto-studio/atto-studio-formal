@@ -4,7 +4,7 @@ Formal assurance for [Atto Studio](https://github.com/atto-studio), a native Rus
 
 ## Status
 
-> Status: local hardened bounded explicit-state checker for small abstract models, with negative controls and deterministic external-tool artifact generation. Nothing is published; remote CI and non-host platforms are NOT_EXECUTED.
+> Status: local hardened bounded explicit-state checker for small abstract models, with negative controls and deterministic external-tool artifact generation. Nothing is published; Linux CI passed on GitHub Actions; Windows and other non-host platforms are NOT_EXECUTED.
 
 ## Implementation status
 
@@ -40,14 +40,14 @@ cargo test --all-targets --all-features
 | Tests: `cargo test --all-targets --all-features` | VERIFIED (7 passed, 0 failed) |
 | External SMT solver execution on generated SMT-LIB artifacts | NOT_EXECUTED: no solver is invoked |
 | TLC model checking on generated TLA+ artifacts | NOT_EXECUTED: no TLC is invoked |
-| GitHub Actions CI on remote runners | NOT_EXECUTED (workflow added; no remote run observed at verification time) |
-| Linux and Windows builds/tests | NOT_EXECUTED (not run) |
+| GitHub Actions CI on `ubuntu-latest` | VERIFIED (run 50699889230 passed for revision `7c07e503b54304f83ddce29679b97926a5d6c88c`) |
+| Windows builds/tests | NOT_EXECUTED (no Windows runner configured) |
 
 ## Known limitations and non-claims
 
 - The in-crate checker is not an SMT solver or TLC; bounded UNSAT is not a proof of implementation correctness.
 - Traceability entries are reviewed metadata links, not mechanically verified refinement proofs; refinement gaps are listed in reports.
-- Linux/Windows execution and remote GitHub Actions CI are NOT_EXECUTED.
+- Linux CI passed on GitHub Actions; Windows execution is NOT_EXECUTED.
 
 
 ## Scope
