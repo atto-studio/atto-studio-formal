@@ -4,7 +4,51 @@ Formal assurance for [Atto Studio](https://github.com/atto-studio), a native Rus
 
 ## Status
 
-Design and bootstrap phase. All capabilities are planned; no implementation, production release or passing CI is claimed.
+> Status: local hardened bounded explicit-state checker for small abstract models, with negative controls and deterministic external-tool artifact generation. Nothing is published; remote CI and non-host platforms are NOT_EXECUTED.
+
+## Implementation status
+
+- Bounded explicit-state models for revision monotonicity, permission enforcement (including delegation) and cancellation/recovery with epoch fencing.
+- Negative buggy control models must produce counterexample traces; absence of bounded violations is reported only as bounded UNSAT.
+- Obligations, traceability metadata and explicit refinement gaps in `FormalReport` JSON/Markdown.
+- Deterministic SMT-LIB and TLA+ artifact generation.
+- CLI: `atto-formal version|run|artifacts`.
+
+## Build and test
+
+Use a current stable Rust toolchain (verified with rustc/cargo 1.98.0):
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-targets --all-features
+```
+
+## Verification record
+
+- Date: 2026-12-20
+- Platform: macOS 26.6.2 arm64 (Apple Silicon)
+- Toolchain: rustc 1.98.0 (88d9e12ae 2026-08-18), cargo 1.98.0 (797e8a9bc 2026-08-05)
+- Implementation revision: `9a5493e06df826530c1e1218cc1cbc866c0b6ffc` (this README status update is the following documentation-only commit)
+- Source audit: no `LICENSE` file added (licensing pending); `#![forbid(unsafe_code)]`; crate lints deny `clippy::all` and `missing_docs`; shell-interpolation greps clean; `src` has no `unwrap`/`expect` (test code uses `expect` only in tests).
+- Evidence labels: `VERIFIED` = command executed locally with the stated outcome; `FAILED` = executed and failed (none at final verification); `NOT_EXECUTED` = not run or not available.
+
+| Check | Outcome |
+| --- | --- |
+| Formatting: `cargo fmt --all -- --check` | VERIFIED (pass) |
+| Lints: `cargo clippy --all-targets --all-features -- -D warnings` | VERIFIED (pass) |
+| Tests: `cargo test --all-targets --all-features` | VERIFIED (7 passed, 0 failed) |
+| External SMT solver execution on generated SMT-LIB artifacts | NOT_EXECUTED: no solver is invoked |
+| TLC model checking on generated TLA+ artifacts | NOT_EXECUTED: no TLC is invoked |
+| GitHub Actions CI on remote runners | NOT_EXECUTED (workflow added; no remote run observed at verification time) |
+| Linux and Windows builds/tests | NOT_EXECUTED (not run) |
+
+## Known limitations and non-claims
+
+- The in-crate checker is not an SMT solver or TLC; bounded UNSAT is not a proof of implementation correctness.
+- Traceability entries are reviewed metadata links, not mechanically verified refinement proofs; refinement gaps are listed in reports.
+- Linux/Windows execution and remote GitHub Actions CI are NOT_EXECUTED.
+
 
 ## Scope
 
