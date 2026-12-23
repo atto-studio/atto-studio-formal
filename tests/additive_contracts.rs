@@ -82,13 +82,14 @@ fn bound_one_and_larger_fixed_bounds_are_boundaries() {
 
 #[test]
 fn model_id_parse_is_case_sensitive_and_round_trips() {
-    assert_eq!(ModelId::all().len(), 3);
+    assert_eq!(ModelId::all().len(), 4);
     assert_eq!(
         ModelId::all(),
         [
             ModelId::Revision,
             ModelId::Permission,
-            ModelId::Cancellation
+            ModelId::Cancellation,
+            ModelId::Continuation
         ]
     );
     for model in ModelId::all() {
@@ -331,7 +332,8 @@ fn solver_artifacts_are_model_specific_and_reject_invalid_obligations() {
         .iter()
         .map(|o| tla_artifact(o).expect("tla"))
         .collect();
-    assert_eq!(smts.len(), 3);
+    assert_eq!(smts.len(), 4);
+    assert!(smts[3].contains("cleaned") && smts[3].contains("(phase 0)"));
     assert!(smts[0].contains("revision") && smts[0].contains("(revision 0)"));
     assert!(smts[1].contains("role") && smts[1].contains("write_ok"));
     assert!(smts[2].contains("phase") && smts[2].contains("output"));
