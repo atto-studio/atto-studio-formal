@@ -108,7 +108,7 @@ fn cancellation_model_rejects_output_after_terminal_and_stale_epochs() {
 #[test]
 fn default_obligations_require_assumptions_gaps_and_traceability() {
     let obligations = default_obligations();
-    assert_eq!(obligations.len(), 3);
+    assert_eq!(obligations.len(), 4);
     for obligation in &obligations {
         obligation.validate().expect("valid obligation");
         assert!(!obligation.assumptions.is_empty());
@@ -116,7 +116,7 @@ fn default_obligations_require_assumptions_gaps_and_traceability() {
         assert!(!obligation.traceability.is_empty());
     }
     let ids: std::collections::BTreeSet<_> = obligations.iter().map(|o| o.id.as_str()).collect();
-    assert_eq!(ids.len(), 3);
+    assert_eq!(ids.len(), 4);
 
     let base = obligations[0].clone();
     let mut cases: Vec<(Obligation, &str)> = Vec::new();
@@ -177,8 +177,8 @@ fn suite_report_is_honest_and_round_trips() {
     assert_eq!(report.schema_version, 1);
     assert_eq!(report.checker_version, CHECKER_VERSION);
     assert_eq!(report.external_solver_status, "NOT_EXECUTED");
-    assert_eq!(report.results.len(), 3);
-    assert_eq!(report.negative_controls.len(), 3);
+    assert_eq!(report.results.len(), 4);
+    assert_eq!(report.negative_controls.len(), 4);
     assert_eq!(report.revision.as_deref(), Some(sha('a').as_str()));
     for result in &report.results {
         assert!(result.holds_within_bound);

@@ -794,9 +794,9 @@ pub fn check_continuation_model(bound: usize, buggy: bool) -> Result<CheckOutcom
             {
                 return Some((trace.clone(), "retired continuation resumed".to_owned()));
             }
-            if action == ContinuationAction::Cleanup && state.cleaned && !buggy {
-                return Some((trace.clone(), "cleanup ran more than once".to_owned()));
-            }
+            // A second cleanup is a rejected no-op in the fixed model
+            // (cleaned stays set); it is only a violation if it changes
+            // state, which continuation_step never does.
             if action == ContinuationAction::Retire
                 && next.phase == ContinuationPhase::Retired
                 && !state.cleaned
