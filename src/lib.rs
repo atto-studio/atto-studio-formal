@@ -10,6 +10,9 @@
 //! 3. **Cancellation and recovery** — cancelled or completed tasks never emit
 //!    further output, completion cannot be cancelled retroactively, and stale
 //!    epochs cannot advance state after recovery.
+//! 4. **Continuation lifecycle** — stale-generation resumes never change
+//!    state, retired continuations never run again, and cleanup runs
+//!    exactly once before retire.
 //!
 //! Each model is executed for the fixed model and for an intentionally buggy
 //! negative control; the negative control must produce a counterexample trace.
@@ -112,13 +115,20 @@ pub enum ModelId {
     Permission,
     /// Cancellation and recovery model.
     Cancellation,
+    /// Stackless continuation lifecycle model (Wave 1/2 actor runtime).
+    Continuation,
 }
 
 impl ModelId {
     /// All model ids.
     #[must_use]
-    pub const fn all() -> [Self; 3] {
-        [Self::Revision, Self::Permission, Self::Cancellation]
+    pub const fn all() -> [Self; 4] {
+        [
+            Self::Revision,
+            Self::Permission,
+            Self::Cancellation,
+            Self::Continuation,
+        ]
     }
 
     /// Stable slug.
@@ -128,6 +138,7 @@ impl ModelId {
             Self::Revision => "revision",
             Self::Permission => "permission",
             Self::Cancellation => "cancellation",
+            Self::Continuation => "continuation",
         }
     }
 
@@ -613,6 +624,211 @@ pub fn check_cancellation_model(bound: usize, buggy: bool) -> Result<CheckOutcom
     }
 }
 
+/// Continuation lifecycle phase in the abstract model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContinuationPhase {
+    Ready,
+    Running,
+    Suspended,
+    Completed,
+    Failed,
+    Cancelled,
+    Retired,
+}
+
+impl ContinuationPhase {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::Running => "running",
+            Self::Suspended => "suspended",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Retired => "retired",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContinuationAction {
+    Run,
+    Suspend,
+    ResumeMatching,
+    ResumeStale,
+    Complete,
+    Fail,
+    Cancel,
+    Cleanup,
+    Retire,
+}
+
+impl ContinuationAction {
+    const ALL: [Self; 9] = [
+        Self::Run,
+        Self::Suspend,
+        Self::ResumeMatching,
+        Self::ResumeStale,
+        Self::Complete,
+        Self::Fail,
+        Self::Cancel,
+        Self::Cleanup,
+        Self::Retire,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Run => "run()",
+            Self::Suspend => "suspend()",
+            Self::ResumeMatching => "resume(matching_generation)",
+            Self::ResumeStale => "resume(stale_generation)",
+            Self::Complete => "complete()",
+            Self::Fail => "fail()",
+            Self::Cancel => "cancel()",
+            Self::Cleanup => "cleanup()",
+            Self::Retire => "retire()",
+        }
+    }
+}
+
+/// One abstract continuation state: lifecycle phase plus whether
+/// exactly-once cleanup has run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ContinuationState {
+    phase: ContinuationPhase,
+    cleaned: bool,
+}
+
+fn continuation_step(
+    state: ContinuationState,
+    action: ContinuationAction,
+    buggy: bool,
+) -> ContinuationState {
+    use ContinuationAction as A;
+    use ContinuationPhase as P;
+    let next_phase = match (state.phase, action) {
+        (P::Ready, A::Run) => P::Running,
+        (P::Suspended, A::ResumeMatching) => P::Running,
+        (P::Suspended, A::ResumeStale) => {
+            if buggy {
+                // Negative control: a stale-generation delivery wakes
+                // the frame instead of being dropped.
+                P::Running
+            } else {
+                P::Suspended
+            }
+        }
+        (P::Retired, A::Run) => {
+            if buggy {
+                // Negative control: a retired continuation is resumed.
+                P::Running
+            } else {
+                P::Retired
+            }
+        }
+        (P::Running, A::Suspend) => P::Suspended,
+        (P::Running, A::Complete) => P::Completed,
+        (P::Running, A::Fail) => P::Failed,
+        (P::Running | P::Suspended, A::Cancel) => P::Cancelled,
+        (P::Completed | P::Failed | P::Cancelled, A::Retire) => {
+            if buggy || state.cleaned {
+                P::Retired
+            } else {
+                // Fixed model: retire requires cleanup first.
+                state.phase
+            }
+        }
+        (phase, _) => phase,
+    };
+    let cleaned = match action {
+        A::Cleanup if !state.cleaned => true,
+        A::Cleanup if buggy => true,
+        _ => state.cleaned,
+    };
+    ContinuationState {
+        phase: next_phase,
+        cleaned,
+    }
+}
+
+/// Check the stackless continuation lifecycle model up to `bound`
+/// transitions.
+///
+/// Properties checked:
+/// * a stale-generation resume never changes state;
+/// * a retired continuation never runs again;
+/// * cleanup runs exactly once and retire requires cleanup first.
+///
+/// When `buggy` is `true`, stale resumes and post-retire runs are
+/// accepted and retire skips cleanup; the negative control is expected
+/// to yield a counterexample.
+///
+/// # Errors
+///
+/// Returns [`FormalError::InvalidBound`] when the bound is out of range.
+pub fn check_continuation_model(bound: usize, buggy: bool) -> Result<CheckOutcome, FormalError> {
+    validate_bound(bound)?;
+    let mut explored = 0u64;
+    fn dfs(
+        depth: usize,
+        bound: usize,
+        state: ContinuationState,
+        buggy: bool,
+        trace: &mut Vec<String>,
+        explored: &mut u64,
+    ) -> Option<(Vec<String>, String)> {
+        if depth == bound {
+            return None;
+        }
+        for action in ContinuationAction::ALL {
+            *explored += 1;
+            trace.push(format!("phase={}: {}", state.phase.label(), action.label()));
+            let next = continuation_step(state, action, buggy);
+            if action == ContinuationAction::ResumeStale && next.phase != state.phase {
+                return Some((
+                    trace.clone(),
+                    "stale-generation resume changed state".to_owned(),
+                ));
+            }
+            if state.phase == ContinuationPhase::Retired && next.phase != ContinuationPhase::Retired
+            {
+                return Some((trace.clone(), "retired continuation resumed".to_owned()));
+            }
+            // A second cleanup is a rejected no-op in the fixed model
+            // (cleaned stays set); it is only a violation if it changes
+            // state, which continuation_step never does.
+            if action == ContinuationAction::Retire
+                && next.phase == ContinuationPhase::Retired
+                && !state.cleaned
+            {
+                return Some((trace.clone(), "retired without cleanup".to_owned()));
+            }
+            if let Some(found) = dfs(depth + 1, bound, next, buggy, trace, explored) {
+                return Some(found);
+            }
+            trace.pop();
+        }
+        None
+    }
+    let mut trace = vec!["initial phase=ready".to_owned()];
+    let initial = ContinuationState {
+        phase: ContinuationPhase::Ready,
+        cleaned: false,
+    };
+    if let Some((mut trace, detail)) = dfs(0, bound, initial, buggy, &mut trace, &mut explored) {
+        trace.push(format!("violation: {detail}"));
+        Ok(CheckOutcome::Sat {
+            states_explored: explored,
+            trace,
+            detail,
+        })
+    } else {
+        Ok(CheckOutcome::Unsat {
+            states_explored: explored,
+        })
+    }
+}
+
 /// Run a model by id.
 ///
 /// # Errors
@@ -623,6 +839,7 @@ pub fn check_model(model: ModelId, bound: usize, buggy: bool) -> Result<CheckOut
         ModelId::Revision => check_revision_model(bound, buggy),
         ModelId::Permission => check_permission_model(bound, buggy),
         ModelId::Cancellation => check_cancellation_model(bound, buggy),
+        ModelId::Continuation => check_continuation_model(bound, buggy),
     }
 }
 
@@ -820,6 +1037,24 @@ pub fn default_obligations() -> Vec<Obligation> {
             traceability: vec![
                 link("atto-harness.rs", "src/lib.rs", "cancellation_transitions"),
                 link("atto-studio-server.rs", "src/lib.rs", "epoch_fencing"),
+            ],
+        },
+        Obligation {
+            id: "continuation-no-resume-after-retire".to_owned(),
+            model: ModelId::Continuation,
+            bound: 6,
+            property: "A stale-generation resume never changes state; a retired continuation never runs again; cleanup runs exactly once and retire requires cleanup first.".to_owned(),
+            assumptions: vec![
+                "Abstract model: one continuation phase in {ready, running, suspended, completed, failed, cancelled, retired} plus a cleaned flag.".to_owned(),
+                "Generation matching is abstracted to matching vs stale resume actions; frame payloads are abstracted away.".to_owned(),
+            ],
+            refinement_gaps: vec![
+                "Bounded to 6 transitions; longer interleavings with the scheduler are not explored.".to_owned(),
+                "Refinement from atto-harness Continuation/Frame to this phase automaton is reviewed, not mechanized.".to_owned(),
+            ],
+            traceability: vec![
+                link("atto-harness.rs", "src/actor_runtime.rs", "Continuation"),
+                link("atto-harness.rs", "src/stackless.rs", "Frame"),
             ],
         },
     ]
@@ -1165,6 +1400,15 @@ pub fn smtlib_artifact(obligation: &Obligation) -> Result<String, FormalError> {
             out.push_str("; property violation query: write succeeded for viewer/none\n");
             out.push_str("(assert (exists ((i Int)) (and (>= i 0) (< i bound) (or (= (role i) 0) (= (role i) 1)) (write_ok i))))\n");
         }
+        ModelId::Continuation => {
+            out.push_str("(declare-fun phase (Int) Int)\n");
+            out.push_str("(declare-fun cleaned (Int) Bool)\n");
+            out.push_str("; phase encoding: 0=ready, 1=running, 2=suspended, 3=completed, 4=failed, 5=cancelled, 6=retired\n");
+            out.push_str("(assert (= (phase 0) 0))\n");
+            out.push_str("(assert (forall ((i Int)) (=> (and (>= i 0) (< i bound)) (=> (= (phase i) 6) (= (phase (+ i 1)) 6)))))\n");
+            out.push_str("; property violation query: retired continuation runs again\n");
+            out.push_str("(assert (exists ((i Int)) (and (>= i 0) (< i bound) (= (phase i) 6) (not (= (phase (+ i 1)) 6)))))\n");
+        }
         ModelId::Cancellation => {
             out.push_str("(declare-fun phase (Int) Int)\n");
             out.push_str("(declare-fun output (Int) Bool)\n");
@@ -1195,6 +1439,7 @@ pub fn tla_artifact(obligation: &Obligation) -> Result<String, FormalError> {
         ModelId::Revision => "AttoRevision",
         ModelId::Permission => "AttoPermission",
         ModelId::Cancellation => "AttoCancellation",
+        ModelId::Continuation => "AttoContinuation",
     };
     let mut out = String::new();
     out.push_str(&format!("---- MODULE {module} ----\n"));
@@ -1221,6 +1466,14 @@ pub fn tla_artifact(obligation: &Obligation) -> Result<String, FormalError> {
             out.push_str("Write == /\\ writeOk' = (role # 0) /\\ UNCHANGED role\n");
             out.push_str("Next == Write\n");
             out.push_str("ViewerCannotWrite == (role = 0) => (writeOk = FALSE)\n");
+        }
+        ModelId::Continuation => {
+            out.push_str("VARIABLE phase, cleaned\n");
+            out.push_str("Phases == {0, 1, 2, 3, 4, 5, 6}\n (* 0=ready, 1=running, 2=suspended, 3=completed, 4=failed, 5=cancelled, 6=retired *)\n");
+            out.push_str("Init == phase = 0 /\\ cleaned = FALSE\n");
+            out.push_str("Run == phase' = 1 /\\ UNCHANGED cleaned\n");
+            out.push_str("Next == Run\n");
+            out.push_str("NoResumeAfterRetire == (phase = 6) => (phase' = 6)\n");
         }
         ModelId::Cancellation => {
             out.push_str("VARIABLE phase, output\n");

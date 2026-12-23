@@ -2,9 +2,10 @@
 //! traceability and exported solver artifacts.
 
 use atto_studio_formal::{
-    check_cancellation_model, check_model, check_permission_model, check_revision_model,
-    default_obligations, run_formal_suite, smtlib_artifact, tla_artifact, CheckOutcome,
-    FormalError, FormalReport, ModelId, Obligation, TraceLink, CHECKER_VERSION, MAX_BOUND,
+    check_cancellation_model, check_continuation_model, check_model, check_permission_model,
+    check_revision_model, default_obligations, run_formal_suite, smtlib_artifact, tla_artifact,
+    CheckOutcome, FormalError, FormalReport, ModelId, Obligation, TraceLink, CHECKER_VERSION,
+    MAX_BOUND,
 };
 
 fn sha(ch: char) -> String {
@@ -107,7 +108,7 @@ fn cancellation_model_rejects_output_after_terminal_and_stale_epochs() {
 #[test]
 fn default_obligations_require_assumptions_gaps_and_traceability() {
     let obligations = default_obligations();
-    assert_eq!(obligations.len(), 3);
+    assert_eq!(obligations.len(), 4);
     for obligation in &obligations {
         obligation.validate().expect("valid obligation");
         assert!(!obligation.assumptions.is_empty());
@@ -115,7 +116,7 @@ fn default_obligations_require_assumptions_gaps_and_traceability() {
         assert!(!obligation.traceability.is_empty());
     }
     let ids: std::collections::BTreeSet<_> = obligations.iter().map(|o| o.id.as_str()).collect();
-    assert_eq!(ids.len(), 3);
+    assert_eq!(ids.len(), 4);
 
     let base = obligations[0].clone();
     let mut cases: Vec<(Obligation, &str)> = Vec::new();
@@ -176,8 +177,8 @@ fn suite_report_is_honest_and_round_trips() {
     assert_eq!(report.schema_version, 1);
     assert_eq!(report.checker_version, CHECKER_VERSION);
     assert_eq!(report.external_solver_status, "NOT_EXECUTED");
-    assert_eq!(report.results.len(), 3);
-    assert_eq!(report.negative_controls.len(), 3);
+    assert_eq!(report.results.len(), 4);
+    assert_eq!(report.negative_controls.len(), 4);
     assert_eq!(report.revision.as_deref(), Some(sha('a').as_str()));
     for result in &report.results {
         assert!(result.holds_within_bound);
@@ -317,4 +318,35 @@ fn cli_runs_suite_and_writes_artifacts() {
         .expect("format")
         .status
         .success());
+}
+
+#[test]
+fn continuation_model_rejects_stale_resume_and_post_retire_run() {
+    let fixed = check_continuation_model(6, false).expect("fixed");
+    assert!(fixed.is_unsat(), "{fixed:?}");
+
+    let buggy = check_continuation_model(4, true).expect("buggy");
+    let trace = trace_of(&buggy);
+    assert!(
+        trace.last().expect("last").contains("violation:"),
+        "{trace:?}"
+    );
+    assert!(
+        trace
+            .iter()
+            .any(|step| step.contains("resume(stale_generation)")),
+        "{trace:?}"
+    );
+
+    // Artifacts are generated for the new model.
+    let obligation = default_obligations()
+        .into_iter()
+        .find(|o| o.model == ModelId::Continuation)
+        .expect("continuation obligation");
+    assert!(smtlib_artifact(&obligation)
+        .unwrap()
+        .contains("Atto Studio formal artifact"));
+    assert!(tla_artifact(&obligation)
+        .unwrap()
+        .contains("MODULE AttoContinuation"));
 }
